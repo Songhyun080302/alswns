@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>림버스 코인 토스 - 동시 투척 버전</title>
+    <style>
+        body { font-family: sans-serif; background-color: #121212; color: #fff; text-align: center; padding: 20px; overflow-x: hidden; }
+        .battle-field { display: flex; justify-content: space-around; margin-top: 30px; }
+        
+        .character { background: #1e1e1e; padding: 20px; border-radius: 10px; width: 42%; border: 2px solid #333; transition: transform 0.1s; }
+        .player { border-color: #007bff; }
+        .enemy { border-color: #dc3545; }
+        
+        .bar-container { margin: 8px 0; text-align: left; font-size: 13px; }
+        .bar { background: #444; height: 16px; border-radius: 8px; overflow: hidden; margin-top: 4px; }
+        .hp-fill { background: #28a745; height: 100%; width: 100%; transition: width 0.2s; }
+        .enemy .hp-fill { background: #dc3545; }
+        .sp-fill { background: #00bcd4; height: 100%; width: 50%; transition: width 0.2s; }
+        
+        .skill-info { font-size: 13px; color: #ccc; background: #2a2a2a; padding: 10px; border-radius: 5px; margin-top: 15px; text-align: left; }
+        
+        /* 🪙 코인 UI 스타일 */
+        .coin-area { display: flex; justify-content: center; gap: 10px; margin-top: 15px; height: 45px; }
+        .coin {
+            width: 40px; height: 40px; border-radius: 50%; 
+            display: flex; align-items: center; justify-content: center; 
+            font-weight: bold; font-size: 16px; border: 2px solid #555;
+            background: #333; color: #777; transition: all 0.15s;
+        }
+        .coin.heads { background: #e5a93c; color: #000; border-color: #fff; box-shadow: 0 0 10px #e5a93c; }
+        .coin.tails { background: #555; color: #222; border-color: #333; }
+        .coin.broken { opacity: 0.1; transform: scale(0.7); border-style: dashed; }
+        
+        /* 🔄 회전 애니메이션 */
+        .coin.flipping { animation: spin 0.1s linear infinite; background: #888; color: #444; }
+
+        @keyframes spin {
+            0% { transform: rotateX(0deg); }
+            100% { transform: rotateX(360deg); }
+        }
+
+        button { font-size: 18px; padding: 12px 24px; background: #e5a93c; color: #000; border: none; font-weight: bold; border-radius: 5px; cursor: pointer; margin-top: 20px; }
+        button:disabled { background: #444; color: #888; cursor: not-allowed; }
+        #log { background: #0a0a0a; border: 1px solid #222; height: 180px; margin-top: 25px; padding: 15px; border-radius: 5px; overflow-y: auto; text-align: left; font-family: monospace; font-size: 14px; line-height: 1.6; }
+        
+        .shake { animation: shake 0.15s linear infinite; }
+        .flash-red { animation: flashRed 0.2s ease-out; }
+
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            100% { transform: translate(-1px, -1px) rotate(-1deg); }
+        }
+        @keyframes flashRed { 0% { background-color: #721c24; } 100% { background-color: #1e1e1e; } }
+    </style>
+</head>
+<body>
+
+    <h1>⛓️ 림버스 코인 토스 시뮬레이터 (동시 토스 연출)</h1>
+    <p>양측이 동시에 코인을 하나씩 오픈하며 실시간으로 최종 위력을 겨룹니다!</p>
+
+    <div class="battle-field">
+        <div class="character player" id="player-card">
+            <h2>남부 섕크 협회 5과 부장 돈키호테</h2>
+            <div class="bar-container">
+                HP: <span id="p-hp">100</span>/100
+                <div class="bar"><div id="p-hp-bar" class="hp-fill"></div></div>
+            </div>
+            <div class="bar-container">
+                정신력 (SP): <span id="p-sp">0</span>
+                <div class="bar"><div id="p-sp-bar" class="sp-fill"></div></div>
+            </div>
+            <div class="coin-area" id="p-coins"></div>
+            <div class="skill-info">
+                <strong>스킬: 살뤼! (위력: <span id="p-power">?</span>)</strong><br>
+                기본 위력: 6 | 코인: +6 × 2개
+            </div>
+        </div>
+
+        <div class="character enemy" id="enemy-card">
+            <h2>환상체</h2>
+            <div class="bar-container">
+                HP: <span id="e-hp">150</span>/150
+                <div class="bar"><div id="e-hp-bar" class="hp-fill"></div></div>
+            </div>
+            <div style="height: 24px;"></div>
+            <div class="coin-area" id="e-coins"></div>
+            <div class="skill-info">
+                <strong>스킬: 울부짖기 (위력: <span id="e-power">?</span>)</strong><br>
+                기본 위력: 5 | 코인: +3 × 4개
+            </div>
+        </div>
+    </div>
+
+    <button id="clash-btn" onclick="startClash()">합 개시! (Clash)</button>
+
+    <div id="log">전투 대기 중... 합 개시를 누르면 코인이 양측 동시에 회전합니다.</div>
+
+<script>
+    let player = { hp: 100, maxHp: 100, sp: 0, maxSp: 45, minSp: -45, base: 6, coinVal: 6, maxCoins: 2, currentCoins: 2 };
+    let enemy = { hp: 150, maxHp: 150, base: 5, coinVal: 3, maxCoins: 4, currentCoins: 4 };
+    
+    const logDiv = document.getElementById("log");
+    const pCard = document.getElementById("player-card");
+    const eCard = document.getElementById("enemy-card");
+
+    function printLog(text) {
+        logDiv.innerHTML += "<br>" + text;
+        logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    function getHeadsProbability(sp) {
+        let prob = 0.5 + (sp / 100);
+        return Math.max(0.05, Math.min(0.95, prob));
+    }
+
+    function initCoins() {
+        const pCoinDiv = document.getElementById("p-coins");
+        const eCoinDiv = document.getElementById("e-coins");
+        pCoinDiv.innerHTML = "";
+        eCoinDiv.innerHTML = "";
+
+        for(let i=0; i<player.maxCoins; i++) pCoinDiv.innerHTML += `<div class="coin" id="p-coin-${i}">-</div>`;
+        for(let i=0; i<enemy.maxCoins; i++) eCoinDiv.innerHTML += `<div class="coin" id="e-coin-${i}">-</div>`;
+    }
+
+    function updateSingleCoin(isPlayer, index, status) {
+        let prefix = isPlayer ? "p-coin-" : "e-coin-";
+        let el = document.getElementById(prefix + index);
+        if(!el) return;
+
+        if (status === "flipping") {
+            el.className = "coin flipping"; el.innerText = "?";
+        } else if (status === "heads") {
+            el.className = "coin heads"; el.innerText = "🪙";
+        } else if (status === "tails") {
+            el.className = "coin tails"; el.innerText = "🎱";
+        } else if (status === "broken") {
+            el.className = "coin broken"; el.innerText = "X";
+        }
+    }
+
+    function applyBrokenCoins() {
+        for(let i=0; i<player.maxCoins; i++) {
+            if(i >= player.currentCoins) updateSingleCoin(true, i, "broken");
+        }
+        for(let i=0; i<enemy.maxCoins; i++) {
+            if(i >= enemy.currentCoins) updateSingleCoin(false, i, "broken");
+        }
+    }
+
+    function updateDisplay() {
+        document.getElementById("p-hp").innerText = player.hp;
+        document.getElementById("e-hp").innerText = enemy.hp;
+        document.getElementById("p-sp").innerText = player.sp;
+        document.getElementById("p-hp-bar").style.width = (player.hp / player.maxHp * 100) + "%";
+        document.getElementById("e-hp-bar").style.width = (enemy.hp / enemy.maxHp * 100) + "%";
+        
+        let spPercent = ((player.sp - player.minSp) / (player.maxSp - player.minSp)) * 100;
+        document.getElementById("p-sp-bar").style.width = spPercent + "%";
+    }
+
+    async function startClash() {
+        document.getElementById("clash-btn").disabled = true;
+        logDiv.innerHTML = `⚔️ **합 돌입!**`;
+        
+        player.currentCoins = player.maxCoins;
+        enemy.currentCoins = enemy.maxCoins;
+        initCoins();
+
+        pCard.classList.add("shake");
+        eCard.classList.add("shake");
+
+        let clashCount = 1;
+
+        while(player.currentCoins > 0 && enemy.currentCoins > 0 && clashCount <= 5) {
+            printLog(`<span style="color:#e5a93c;">[합 ${clashCount}] 코인 토스...</span>`);
+            
+            let pHeads = 0;
+            let eHeads = 0;
+            let pProb = getHeadsProbability(player.sp);
+            
+            let currentPBase = player.base;
+            let currentEBase = enemy.base;
+            
+            document.getElementById("p-power").innerText = currentPBase;
+            document.getElementById("e-power").innerText = currentEBase;
+
+            // 두 플레이어 중 더 많은 코인을 가진 수만큼 루프를 돕니다.
+            let maxSteps = Math.max(player.currentCoins, enemy.currentCoins);
+
+            for(let step = 0; step < maxSteps; step++) {
+                // 아직 던질 코인이 남아있다면 동시에 회전 시작
+                if (step < player.currentCoins) updateSingleCoin(true, step, "flipping");
+                if (step < enemy.currentCoins) updateSingleCoin(false, step, "flipping");
+                
+                await new Promise(res => setTimeout(res, 100)); // 0.4초간 동시 회전
+
+                // 플레이어 코인 스톱 결과 반영
+                if (step < player.currentCoins) {
+                    if(Math.random() < pProb) {
+                        pHeads++; currentPBase += player.coinVal;
+                        updateSingleCoin(true, step, "heads");
+                    } else {
+                        updateSingleCoin(true, step, "tails");
+                    }
+                    document.getElementById("p-power").innerText = currentPBase;
+                }
+
+                // 적 코인 스톱 결과 반영 (동시 타이밍)
+                if (step < enemy.currentCoins) {
+                    if(Math.random() < 0.5) {
+                        eHeads++; currentEBase += enemy.coinVal;
+                        updateSingleCoin(false, step, "heads");
+                    } else {
+                        updateSingleCoin(false, step, "tails");
+                    }
+                    document.getElementById("e-power").innerText = currentEBase;
+                }
+
+                await new Promise(res => setTimeout(res, 200)); // 연출용 짧은 멈춤
+            }
+
+            // 양쪽 다 오픈 완료 후 위력 비교
+            printLog(`  ▶ 결과 - 나: **${currentPBase}** VS 적: **${currentEBase}**`);
+            await new Promise(res => setTimeout(res, 600));
+
+            if (currentPBase > currentEBase) {
+                enemy.currentCoins--;
+                eCard.classList.add("flash-red");
+                setTimeout(() => eCard.classList.remove("flash-red"), 150);
+                printLog(`  ▶ <span style="color:#007bff;">나의 판정승!</span> 적의 코인이 파괴되었습니다.`);
+            } else if (currentEBase > currentPBase) {
+                player.currentCoins--;
+                pCard.classList.add("flash-red");
+                setTimeout(() => pCard.classList.remove("flash-red"), 150);
+                printLog(`  ▶ <span style="color:#dc3545;">적의 판정승...</span> 나의 코인이 파괴되었습니다.`);
+            } else {
+                printLog(`  ▶ 무승부! 코인이 유지됩니다.`);
+            }
+
+            applyBrokenCoins();
+            await new Promise(res => setTimeout(res, 800));
+            clashCount++;
+        }
+
+        pCard.classList.remove("shake");
+        eCard.classList.remove("shake");
+
+        // 최종 데미지 페이즈
+        if (player.currentCoins > 0 && enemy.currentCoins === 0) {
+            let pProb = getHeadsProbability(player.sp);
+            let pHeads = 0; 
+            for(let i=0; i<player.maxCoins; i++) { 
+                if(Math.random() < pProb) { pHeads++; updateSingleCoin(true, i, "heads"); }
+                else { updateSingleCoin(true, i, "tails"); }
+            }
+            let damage = (player.base + (pHeads * player.coinVal)) * 2;
+            enemy.hp = Math.max(0, enemy.hp - damage);
+            player.sp = Math.min(player.maxSp, player.sp + 15);
+            
+            eCard.classList.add("flash-red");
+            printLog(`<br>🏆 **최종 승리: 수감자!** 적에게 **${damage}** 대미지! (SP +15)`);
+        } else if (enemy.currentCoins > 0 && player.currentCoins === 0) {
+            let eHeads = 0; 
+            for(let i=0; i<enemy.maxCoins; i++) { 
+                if(Math.random() < 0.5) { eHeads++; updateSingleCoin(false, i, "heads"); }
+                else { updateSingleCoin(false, i, "tails"); }
+            }
+            let damage = (enemy.base + (eHeads * enemy.coinVal)) * 2;
+            player.hp = Math.max(0, player.hp - damage);
+            player.sp = Math.max(player.minSp, player.sp - 15);
+            
+            pCard.classList.add("flash-red");
+            printLog(`<br>💀 **최종 패배...** **${damage}** 대미지를 입었습니다. (SP -15)`);
+        }
+
+        updateDisplay();
+
+        if(player.hp <= 0) printLog("<br><h2 style='color:#dc3545;'>[GAME OVER]</h2>");
+        else if(enemy.hp <= 0) printLog("<br><h2 style='color:#28a745;'>[VICTORY]</h2>");
+        else document.getElementById("clash-btn").disabled = false;
+    }
+
+    initCoins();
+    updateDisplay();
+</script>
+
+</body>
+</html>
